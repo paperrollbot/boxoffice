@@ -1,0 +1,10 @@
+# Binaries
+/bin/
+*.exe
+
+# Test and coverage output
+*.out
+coverage.html
+
+# Local environment
+.env

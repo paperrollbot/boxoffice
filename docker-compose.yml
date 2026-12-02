@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: boxoffice
+      POSTGRES_PASSWORD: boxoffice
+      POSTGRES_DB: boxoffice
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U boxoffice"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # A stand-in payment provider. Make it flakier to watch retries and the
+  # circuit breaker: PSP_FAILURE_RATE=0.5 docker compose up
+  mockpsp:
+    build:
+      context: .
+      args:
+        CMD: mockpsp
+    command: ["-addr", ":8081", "-failure-rate", "${PSP_FAILURE_RATE:-0.1}", "-latency", "50ms"]
+    ports:
+      - "8081:8081"
+
+  boxoffice:
+    build:
+      context: .
+      args:
+        CMD: boxoffice
+    environment:
+      DATABASE_URL: postgres://boxoffice:boxoffice@postgres:5432/boxoffice?sslmode=disable
+      PSP_BASE_URL: http://mockpsp:8081
+      # Keep serving for 2s after SIGTERM so a load balancer can stop
+      # routing here before connections close.
+      SHUTDOWN_DRAIN_DELAY: 2s
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mockpsp:
+        condition: service_started
